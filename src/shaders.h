@@ -204,6 +204,17 @@ ident_t sh_bind(pl_shader sh, pl_tex tex,
                 const char *name, const pl_rect2df *rect,
                 ident_t *out_pos, ident_t *out_pt);
 
+// Returns a macro that gives an ivec2 holding the size of the texture `tex`, in
+// texels per unit of its sampling coordinates. `tex` is either bound to `sh` or
+// the sampler that `sh` takes as its input. Available as `${texSize: tex}` in
+// #pragma GLSL.
+ident_t sh_tex_size(pl_shader sh, ident_t tex);
+
+// Returns a function-like macro `fetch(pos)` that loads the texel at the
+// integer coordinates `pos` of the texture `tex`. Available as
+// `${texFetch: tex}` in #pragma GLSL.
+ident_t sh_tex_fetch(pl_shader sh, ident_t tex);
+
 // Incrementally build up a buffer by adding new variable elements to the
 // buffer, resizing buf.buffer_vars if necessary. Returns whether or not the
 // variable could be successfully added (which may fail if you try exceeding
@@ -327,7 +338,7 @@ ident_t sh_median(pl_shader sh, const int N, uint8_t comps);
 // `bw x bh` edge-clamped texels of the (pre-bound) texture `tex`, starting
 // from the top-left pixel at `pos`, in row-major order.
 ident_t sh_tex_load_block(pl_shader sh, int bw, int bh, uint8_t comps,
-                          ident_t tex, const struct pl_tex_params *tpars);
+                          ident_t tex);
 
 // Defines `T f(ivec2 pos)`, returning the components `comps` of the 2x2
 // edge-clamped texels of the (pre-bound) texture `tex`: for each component, a
@@ -346,9 +357,9 @@ ident_t sh_block_ssd(pl_shader sh, int bw, int bh, uint8_t comp, ident_t tex,
                      const struct pl_tex_params *tpars);
 
 // Defines a function `vec4 fn(vec2 pos)` sampling `tex` (with texels of the
-// size `pt`, bound with linear sampling) with a cubic B-spline, and returns
-// its name.
-ident_t sh_bicubic(pl_shader sh, ident_t tex, ident_t pt, float B);
+// size `pt`, bound with linear sampling) with a cubic BC-spline, and returns
+// its name. Note that for C > 0, this is only an approximation.
+ident_t sh_bicubic(pl_shader sh, ident_t tex, ident_t pt, float B, float C);
 
 // Like `pl_shader_dither` and `pl_shader_error_diffusion`, but quantizing to
 // `steps` steps per unit instead of 2^new_depth - 1

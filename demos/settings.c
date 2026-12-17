@@ -228,7 +228,9 @@ void update_settings(struct plplay *p, const struct pl_frame *target)
 
             bool fullscreen = window_is_fullscreen(p->win);
             p->toggle_fullscreen = nk_checkbox_label(nk, "Fullscreen", &fullscreen);
+            nk_spacing(nk, 1);
             nk_property_float(nk, "Corner rounding", 0.0, &par->corner_rounding, 1.0, 0.1, 0.01);
+            nk_property_float(nk, "Edge feather", 0, &par->edge_feather, 100.0, 1, 0.1);
 
             struct nk_colorf bg = {
                 par->background_color[0],
@@ -317,6 +319,36 @@ void update_settings(struct plplay *p, const struct pl_frame *target)
                 p->input->focus = (pl_vec2df) { 0.5f, 0.5f };
             nk_property_float(nk, "Focus X", 0, &p->input->focus.x, 1, 0.05f, 0.005f);
             nk_property_float(nk, "Focus Y", 0, &p->input->focus.y, 1, 0.05f, 0.005f);
+            nk_tree_pop(nk);
+        }
+
+        if (nk_tree_push(nk, NK_TREE_NODE, "Playback controls", NK_MAXIMIZED)) {
+            char label[32];
+            nk_layout_row_dynamic(nk, 24, 2);
+            if (nk_button_label(nk, p->paused ? "Play" : "Pause"))
+                p->paused = !p->paused;
+            nk_labelf(nk, NK_TEXT_LEFT, "PTS: %.3f", p->stats.current_pts);
+
+            static const int rates[] = { 24, 30, 50, 60, 120, 144, 240 };
+            const int num_rates = sizeof(rates) / sizeof(rates[0]);
+            nk_layout_row_dynamic(nk, 24, num_rates);
+            for (int i = 0; i < num_rates; i++) {
+                snprintf(label, sizeof(label), "1/%d", rates[i]);
+                if (nk_button_label(nk, label))
+                    step_by_fps(p, rates[i]);
+            }
+
+            nk_layout_row_dynamic(nk, 24, 2);
+            nk_property_float(nk, "Custom (1/s)", 0.0f, &p->step_fps, 1000.0f, 1.0f, 0.01f);
+            if (nk_button_label(nk, "Advance"))
+                step_by_fps(p, p->step_fps);
+
+            double vsync = vsync_fps(p);
+            if (nk_button_label(nk, "Next frame"))
+                step_to_next_frame(p);
+            snprintf(label, sizeof(label), "One vsync (1/%.2f)", vsync);
+            if (nk_button_label(nk, label))
+                step_by_fps(p, vsync);
             nk_tree_pop(nk);
         }
 
@@ -427,15 +459,25 @@ void update_settings(struct plplay *p, const struct pl_frame *target)
                 *ipar = pl_frame_interp_default_params;
 
             static const char *interp_algos[PL_FRAME_INTERP_ALGO_COUNT] = {
-                [PL_FRAME_INTERP_GLOBAL_MOTION] = "Global motion",
-                [PL_FRAME_INTERP_VISUALIZE]     = "Visualize motion vectors",
-                [PL_FRAME_INTERP_QUALITY]       = "Visualize quality",
-                [PL_FRAME_INTERP_OCCLUSION]     = "Visualize occlusion",
+                [PL_FRAME_INTERP_GATHER]        = "Pixel gather",
+                [PL_FRAME_INTERP_VISUALIZE]     = "Visualize",
             };
 
             nk_label(nk, "Algorithm", NK_TEXT_LEFT);
             ipar->algo = nk_combo(nk, interp_algos, PL_FRAME_INTERP_ALGO_COUNT,
                                   ipar->algo, 16, nk_vec2(nk_widget_width(nk), 300));
+
+            if (ipar->algo == PL_FRAME_INTERP_VISUALIZE) {
+                static const char *vis_modes[PL_MOTION_VISUALIZE_MODE_COUNT] = {
+                    [PL_MOTION_VISUALIZE_FLOW]      = "Motion vectors",
+                    [PL_MOTION_VISUALIZE_QUALITY]   = "Quality",
+                    [PL_MOTION_VISUALIZE_OCCLUSION] = "Occlusion",
+                };
+
+                nk_label(nk, "Visualize", NK_TEXT_LEFT);
+                ipar->visualize = nk_combo(nk, vis_modes, PL_MOTION_VISUALIZE_MODE_COUNT,
+                                           ipar->visualize, 16, nk_vec2(nk_widget_width(nk), 300));
+            }
 
             nk_label(nk, "Pyramid levels:", NK_TEXT_LEFT);
             auto_property_int(nk, 0, 0, &mpar->pyramid_levels, 16, 1, 1);
@@ -449,8 +491,26 @@ void update_settings(struct plplay *p, const struct pl_frame *target)
                             &mpar->search_radius_coarse, 32, 1, 1);
             nk_property_int(nk, "Fine search radius", 0,
                             &mpar->search_radius_fine, 32, 1, 1);
+            nk_property_float(nk, "Resolution scale", 0.5, &mpar->scale,
+                              1.0, 0.10, 0.01);
+            float radius_pct = mpar->quality_radius * 100.0f;
+            nk_property_float(nk, "Quality radius (%)", 0.0, &radius_pct, 100.0,
+                              0.5, 0.1);
+            mpar->quality_radius = radius_pct / 100.0f;
             nk_property_float(nk, "Inpaint threshold", 0.0,
                               &mpar->inpaint_threshold, 1.0, 0.05, 0.01);
+            nk_property_float(nk, "Strength", -1.0, &ipar->strength, 1.0,
+                              0.05, 0.01);
+
+            switch (ipar->algo) {
+            case PL_FRAME_INTERP_GATHER:
+                nk_property_int(nk, "Trace steps", 0, &ipar->trace_steps, 16, 1, 1);
+                nk_checkbox_label(nk, "Bicubic sampling", &ipar->bicubic);
+                break;
+            default:
+                break;
+            }
+
             nk_tree_pop(nk);
         }
 
